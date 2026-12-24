@@ -447,7 +447,7 @@ struct LCAppBanner : View {
         } catch {
             errorInfo = error.localizedDescription; errorShow = true; return
         }
-        sharedModel.appDataFolderNames.append(newName)
+        appDataFolders.append(newName)
         let clone = LCContainer(folderName: newName,
                                 name: "分身-\(String(newName.prefix(6)))",
                                 isShared: model.uiIsShared)
