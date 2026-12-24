@@ -22,16 +22,18 @@ jobs:
           xcodebuild archive -archivePath archive -scheme LiveContainer \
             -project LiveContainer.xcodeproj -sdk iphoneos -arch arm64 \
             -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
-      - name: Package IPA
+      - name: Package combined IPA (Live+SideStore, official script)
+        env:
+          scheme: LiveContainer
+          archive_path: archive
         run: |
           set -euo pipefail
-          rm -rf Payload LiveContainer-guo.ipa
-          mkdir Payload
-          cp -R archive.xcarchive/Products/Applications/LiveContainer.app Payload/
-          zip -qry LiveContainer-guo.ipa Payload
-          ls -lh LiveContainer-guo.ipa
+          sed -i '' -e 's#com\.kdt\.livecontainer#com.guo.testbench#g' .github/build_github.sh
+          sh .github/build_github.sh
+          mv "LiveContainer+SideStore.ipa" "TestBench+SideStore.ipa"
+          ls -lh *.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: LiveContainer-guo-ipa
-          path: LiveContainer-guo.ipa
+          name: TestBench-SideStore-ipa
+          path: TestBench+SideStore.ipa
           if-no-files-found: error
