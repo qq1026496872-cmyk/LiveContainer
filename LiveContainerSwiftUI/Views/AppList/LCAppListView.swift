@@ -706,7 +706,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 c.resume()
             }, progressHandler: { signProgress in
                 installProgress.addChild(signProgress!, withPendingUnitCount: 20)
-            }, forceSign: false)
+            }, forceSign: true)
         })
         
         // we leave it unsigned even if signing failed

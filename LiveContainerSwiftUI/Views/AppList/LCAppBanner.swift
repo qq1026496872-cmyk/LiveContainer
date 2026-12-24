@@ -254,6 +254,22 @@ struct LCAppBanner : View {
         // 2. Main Section
         var sectionChildren: [UIMenuElement] = []
 
+        // guo 专版：常用动作放最上面
+        if !model.uiIsShared, model.uiSelectedContainer != nil {
+            sectionChildren.append(UIAction(title: "添加到桌面", image: UIImage(systemName: "plus.app.fill")) { _ in
+                Task { await createAppClipDirect() }
+            })
+            sectionChildren.append(UIAction(title: "新建分身", image: UIImage(systemName: "person.2.fill")) { _ in
+                createClone()
+            })
+        }
+        sectionChildren.append(UIAction(title: "强制重签", image: UIImage(systemName: "signature")) { _ in
+            Task {
+                do { try await model.forceResign() }
+                catch { errorInfo = error.localizedDescription; errorShow = true }
+            }
+        })
+
         // Open Data Folder
         if !model.uiIsShared, model.uiSelectedContainer != nil {
             let openFolder = UIAction(title: "lc.appBanner.openDataFolder".loc,
@@ -390,13 +406,57 @@ struct LCAppBanner : View {
     
     func copyLaunchUrl() {
         if let fn = model.uiSelectedContainer?.folderName {
-            UIPasteboard.general.string = "livecontainer://livecontainer-launch?bundle-name=\(appInfo.relativeBundlePath!)&container-folder-name=\(fn)"
+            UIPasteboard.general.string = "guotestbench://livecontainer-launch?bundle-name=\(appInfo.relativeBundlePath!)&container-folder-name=\(fn)"
         } else {
-            UIPasteboard.general.string = "livecontainer://livecontainer-launch?bundle-name=\(appInfo.relativeBundlePath!)"
+            UIPasteboard.general.string = "guotestbench://livecontainer-launch?bundle-name=\(appInfo.relativeBundlePath!)"
         }
         
     }
     
+
+    // guo 专版：一键添加到桌面（跳过图标样式选择）
+    func createAppClipDirect() async {
+        guard let folderName = model.uiSelectedContainer?.folderName,
+              let profile = appInfo.generateWebClipConfig(withContainerId: folderName, iconStyle: .Dark) else { return }
+        do {
+            let data = try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
+            delegate.installMdm(data: data)
+        } catch {
+            errorInfo = error.localizedDescription; errorShow = true
+        }
+    }
+
+    // guo 专版：新建分身（与设置页 createFolder 同一套持久化路径）
+    func createClone() {
+        guard let bundleId = appInfo.bundleIdentifier() else {
+            errorInfo = "无法读取 Bundle ID，不能建分身"; errorShow = true; return
+        }
+        var keychainGroupSet = Set(0..<SharedModel.keychainAccessGroupCount)
+        for container in model.uiContainers {
+            keychainGroupSet.remove(container.keychainGroupId)
+        }
+        guard let freeGroup = keychainGroupSet.randomElement() else {
+            errorInfo = "lc.container.notEnoughKeychainGroup".loc; errorShow = true; return
+        }
+        let newName = NSUUID().uuidString
+        let dest = model.uiIsShared
+            ? LCPath.lcGroupDataPath.appendingPathComponent(newName)
+            : LCPath.dataPath.appendingPathComponent(newName)
+        do {
+            try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: false)
+        } catch {
+            errorInfo = error.localizedDescription; errorShow = true; return
+        }
+        sharedModel.appDataFolderNames.append(newName)
+        let clone = LCContainer(folderName: newName,
+                                name: "分身-\(String(newName.prefix(6)))",
+                                isShared: model.uiIsShared)
+        model.uiContainers.append(clone)
+        appInfo.containers = model.uiContainers
+        clone.makeLCContainerInfoPlist(appIdentifier: bundleId, keychainGroupId: freeGroup)
+        model.uiSelectedContainer = clone
+    }
+
     func openSafariViewToCreateAppClip() async {
         guard let style = await delegate.promptForGeneratedIconStyle() else {
             return

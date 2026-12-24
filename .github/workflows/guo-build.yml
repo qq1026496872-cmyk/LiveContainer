@@ -1,0 +1,37 @@
+name: guo 专版构建
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, guo-3.8 ]
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Select Xcode 26
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then echo "No Xcode 26"; ls /Applications | grep -i xcode; exit 1; fi
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+      - name: Archive (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild archive -archivePath archive -scheme LiveContainer \
+            -project LiveContainer.xcodeproj -sdk iphoneos -arch arm64 \
+            -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          rm -rf Payload LiveContainer-guo.ipa
+          mkdir Payload
+          cp -R archive.xcarchive/Products/Applications/LiveContainer.app Payload/
+          zip -qry LiveContainer-guo.ipa Payload
+          ls -lh LiveContainer-guo.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveContainer-guo-ipa
+          path: LiveContainer-guo.ipa
+          if-no-files-found: error
