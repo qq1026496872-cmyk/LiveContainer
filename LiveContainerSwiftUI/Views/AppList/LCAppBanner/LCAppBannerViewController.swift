@@ -152,6 +152,29 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
 
         // 2. Main Section
         var sectionChildren: [UIMenuElement] = []
+
+        // guo 专版：常用动作放最上面，一键直达
+        sectionChildren.append(UIAction(
+            title: "添加到桌面",
+            image: UIImage(systemName: "plus.app.fill")
+        ) { [weak self] _ in
+            Task { [weak self] in await self?.createAppClipDirect() }
+        })
+        sectionChildren.append(UIAction(
+            title: "强制重签",
+            image: UIImage(systemName: "signature")
+        ) { [weak self] _ in
+            Task { [weak self] in
+                do { try await self?.configuration.model.forceResign() }
+                catch { self?.showError(error.localizedDescription) }
+            }
+        })
+        sectionChildren.append(UIAction(
+            title: "新建分身",
+            image: UIImage(systemName: "person.2.fill")
+        ) { [weak self] _ in
+            self?.createClone()
+        })
         if !model.uiIsShared, model.uiSelectedContainer != nil {
             sectionChildren.append(UIAction(
                 title: "lc.appBanner.openDataFolder".loc,
@@ -320,6 +343,39 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         } catch {
             showError(error.localizedDescription)
         }
+    }
+
+
+    // guo 专版：一键添加到桌面（跳过图标样式选择）
+    private func createAppClipDirect() async {
+        do {
+            guard let profile = configuration.model.appInfo.generateWebClipConfig(
+                withContainerId: configuration.model.uiSelectedContainer?.folderName,
+                iconStyle: .Dark
+            ) else {
+                throw CocoaError(.propertyListWriteInvalid)
+            }
+            let data = try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
+            delegate.installMdm(data: data)
+        } catch {
+            showError(error.localizedDescription)
+        }
+    }
+
+    // guo 专版：新建分身（独立数据容器，可与原版同时多开）
+    private func createClone() {
+        let model = configuration.model
+        let newName = NSUUID().uuidString
+        let clone = LCContainer(folderName: newName,
+                                name: "分身\(model.uiContainers.count)",
+                                isShared: model.uiIsShared)
+        model.uiContainers.append(clone)
+        model.appInfo.containers = model.uiContainers
+        clone.makeLCContainerInfoPlist(
+            appIdentifier: model.appInfo.bundleIdentifier()!,
+            keychainGroupId: Int.random(in: 0..<SharedModel.keychainAccessGroupCount))
+        model.uiSelectedContainer = clone
+        refreshView()
     }
 
     private func saveIcon() async {
