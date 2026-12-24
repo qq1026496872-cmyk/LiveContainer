@@ -127,7 +127,7 @@ struct LCTabView: View {
             case "certificate":
                 sharedModel.selectedTab = .settings
             case "source":
-                sharedModel.selectedTab = .sources
+                sharedModel.selectedTab = .store
             default:
                 return
             }

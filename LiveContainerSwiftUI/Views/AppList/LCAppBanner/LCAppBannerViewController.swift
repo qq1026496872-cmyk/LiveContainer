@@ -154,6 +154,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         var sectionChildren: [UIMenuElement] = []
 
         // guo 专版：常用动作放最上面，一键直达
+        if !model.uiIsShared, model.uiSelectedContainer != nil {
         sectionChildren.append(UIAction(
             title: "添加到桌面",
             image: UIImage(systemName: "plus.app.fill")
@@ -175,6 +176,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         ) { [weak self] _ in
             self?.createClone()
         })
+        }
         if !model.uiIsShared, model.uiSelectedContainer != nil {
             sectionChildren.append(UIAction(
                 title: "lc.appBanner.openDataFolder".loc,
@@ -348,9 +350,10 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
 
     // guo 专版：一键添加到桌面（跳过图标样式选择）
     private func createAppClipDirect() async {
+        guard let folderName = configuration.model.uiSelectedContainer?.folderName else { return }
         do {
             guard let profile = configuration.model.appInfo.generateWebClipConfig(
-                withContainerId: configuration.model.uiSelectedContainer?.folderName,
+                withContainerId: folderName,
                 iconStyle: .Dark
             ) else {
                 throw CocoaError(.propertyListWriteInvalid)
@@ -363,17 +366,38 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
     }
 
     // guo 专版：新建分身（独立数据容器，可与原版同时多开）
+    // 与设置页 createFolder 同一套持久化路径
     private func createClone() {
         let model = configuration.model
+        guard let bundleId = model.appInfo.bundleIdentifier() else {
+            showError("无法读取 Bundle ID，不能建分身")
+            return
+        }
+        var keychainGroupSet = Set(0..<SharedModel.keychainAccessGroupCount)
+        for container in model.uiContainers {
+            keychainGroupSet.remove(container.keychainGroupId)
+        }
+        guard let freeGroup = keychainGroupSet.randomElement() else {
+            showError("lc.container.notEnoughKeychainGroup".loc)
+            return
+        }
         let newName = NSUUID().uuidString
+        let dest = model.uiIsShared
+            ? LCPath.lcGroupDataPath.appendingPathComponent(newName)
+            : LCPath.dataPath.appendingPathComponent(newName)
+        do {
+            try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: false)
+        } catch {
+            showError(error.localizedDescription)
+            return
+        }
+        DataManager.shared.model.appDataFolderNames.append(newName)
         let clone = LCContainer(folderName: newName,
-                                name: "分身\(model.uiContainers.count)",
+                                name: "分身-\(String(newName.prefix(6)))",
                                 isShared: model.uiIsShared)
         model.uiContainers.append(clone)
         model.appInfo.containers = model.uiContainers
-        clone.makeLCContainerInfoPlist(
-            appIdentifier: model.appInfo.bundleIdentifier()!,
-            keychainGroupId: Int.random(in: 0..<SharedModel.keychainAccessGroupCount))
+        clone.makeLCContainerInfoPlist(appIdentifier: bundleId, keychainGroupId: freeGroup)
         model.uiSelectedContainer = clone
         refreshView()
     }

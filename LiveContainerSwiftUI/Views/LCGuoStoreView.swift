@@ -22,6 +22,7 @@ struct LCGuoStoreView: View {
     @State private var loading = false
     @State private var errorText: String?
     @State private var newRepo = ""
+    @State private var loadSeq = 0
     @AppStorage("GuoStoreRepos") private var reposRaw: String =
         "qq1026496872-cmyk/photo-inbox"
 
@@ -47,13 +48,16 @@ struct LCGuoStoreView: View {
                             }
                             Spacer()
                             Button("安装") {
-                                NotificationCenter.default.post(
-                                    name: NSNotification.InstallAppNotification,
-                                    object: ["url": item.downloadURL])
                                 sharedModel.selectedTab = .apps
+                                let url = item.downloadURL
+                                Task {
+                                    try? await Task.sleep(nanoseconds: 300_000_000)
+                                    NotificationCenter.default.post(
+                                        name: NSNotification.InstallAppNotification,
+                                        object: ["url": url])
+                                }
                             }
                             .buttonStyle(.borderedProminent)
-                            .buttonStyle(.borderless)
                         }
                         .padding(.vertical, 4)
                     }
@@ -109,6 +113,8 @@ struct LCGuoStoreView: View {
     }
 
     private func load() async {
+        loadSeq += 1
+        let seq = loadSeq
         loading = true
         defer { loading = false }
         var result: [GuoStoreItem] = []
@@ -118,7 +124,14 @@ struct LCGuoStoreView: View {
             var request = URLRequest(url: url)
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             do {
-                let (data, _) = try await URLSession.shared.data(for: request)
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard status == 200 else {
+                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                    let msg = obj?["message"] as? String ?? "HTTP \(status)"
+                    errors.append("\(repo): \(msg)")
+                    continue
+                }
                 let releases = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
                 for release in releases {
                     let tag = release["tag_name"] as? String ?? ""
@@ -144,6 +157,7 @@ struct LCGuoStoreView: View {
                 errors.append("\(repo): \(error.localizedDescription)")
             }
         }
+        guard seq == loadSeq else { return }
         items = result.sorted { $0.publishedAt > $1.publishedAt }
         errorText = errors.isEmpty ? nil : errors.joined(separator: "\n")
     }
